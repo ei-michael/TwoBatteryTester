@@ -31,6 +31,7 @@
 #include <stdio.h>
 #include <math.h>
 #include "stm32g0xx_hal_def.h"
+#include "battery_mgmt.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -41,7 +42,9 @@
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
 #define ADC_CH_COUNT    4
-#define BUFFER_LEN      2000U /* At 1kHz trigger: 2000 sets = 2s = 100 cycles of 50Hz */
+#define BUFFER_LEN      1000U /* At 1kHz trigger: 2000 sets = 2s = 100 cycles of 50Hz */
+#define FAST_CHARGE_THRESHOLD_VOLTAGE 14700U /* mV, threshold for fast charging */
+#define FLOAT_VOLTAGE 13800U /* mV, example float voltage for maintenance phase */
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -72,6 +75,8 @@ volatile uint16_t pwm16 = 0;
 volatile uint32_t current1 = 0;
 volatile uint32_t voltage1 = 0;
 volatile uint32_t ADCcalFactor = 0; // To store ADC calibration factor for later use in calculations
+volatile uint16_t constantCurrentLimit = 300; // mA, example value for fast charge limit
+volatile uint16_t constantVoltCutoffCurrent = 20; // mA, example cutoff current for constant voltage phase
 /* DMA buffer for ADC1 channels: order = IN0(BATT1_CURRENT), IN1(BATT1_VOLT), IN4(BATT2_CURRENT), IN5(BATT2_VOLT) */
 volatile uint16_t ADCvals[ADC_CH_COUNT] = {0};
 volatile uint16_t ADCaverages[ADC_CH_COUNT] = {0};     
@@ -157,20 +162,38 @@ int main(void)
     {
       adcAverageReady = 0; // Reset flag for next round
       current1 = Get_Current_Value(Battery_1_Current);
-      voltage1 = Get_Voltage_Value(Battery_1_Voltage);
       printf("Battery 1 Current = %lumA\n", (unsigned long)current1);
+      
+      voltage1 = Get_Voltage_Value(Battery_1_Voltage);
       printf("Battery 1 Voltage = %lumV\n", (unsigned long)voltage1);
 
-      uint32_t tim1Arr = __HAL_TIM_GET_AUTORELOAD(&htim1);
+      if (voltage1 < FAST_CHARGE_THRESHOLD_VOLTAGE)
+      {
+        Fast_Charge_PWM_Profile(BATT1_PWM_Pin, constantCurrentLimit); // Implement this function to set PWM parameters for fast charging
+        printf("Battery voltage below threshold, applying fast charge PWM profile.\n");
+      }
+
+      if (voltage1 >= FAST_CHARGE_THRESHOLD_VOLTAGE)
+      {
+        Constant_Voltage_PWM_Profile(BATT1_PWM_Pin, FAST_CHARGE_THRESHOLD_VOLTAGE); // Implement this function to set PWM parameters for constant voltage charging
+      }
+
+      if (current1<= constantVoltCutoffCurrent)
+      {
+        Maintain_Float_Voltage_PWM_Profile(BATT1_PWM_Pin, FLOAT_VOLTAGE); // Implement this function to set PWM parameters for maintaining float voltage
+      }
+      
+      
+      /*uint32_t tim1Arr = __HAL_TIM_GET_AUTORELOAD(&htim1);
       uint32_t tim14Arr = __HAL_TIM_GET_AUTORELOAD(&htim14);
       uint32_t rawCurrent = ADCvals[Battery_1_Current];
       pwm16 = (uint16_t)((rawCurrent * tim1Arr) / 4095U);
       
       //HAL_Delay(500);
       __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_1, pwm16);
-      /* Inverse mapping for PWM_2: as ADC increases, PWM_2 decreases */
+      // Inverse mapping for PWM_2: as ADC increases, PWM_2 decreases 
     uint16_t pwm2 = (uint16_t)(tim14Arr - ((rawCurrent * tim14Arr) / 4095U));
-    __HAL_TIM_SET_COMPARE(&htim14, TIM_CHANNEL_1, pwm2);
+    __HAL_TIM_SET_COMPARE(&htim14, TIM_CHANNEL_1, pwm2);*/
     }
     
     
